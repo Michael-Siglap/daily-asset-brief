@@ -9,8 +9,8 @@ type Handler = (req: NextRequest) => Promise<Response>;
  * CDN serves from its cache never get here, so they don't count.
  *
  * The counts are kept in memory: every server instance has its own, and they reset when it
- * restarts. That is enough to stop one client flooding the API, and needs no database. For a
- * strict limit across instances, add a rate limit rule in the Vercel Firewall.
+ * restarts. Vercel starts more instances under load, so a fast script gets several times the
+ * limit. This slows a flood down but doesn't stop it: that takes a count shared by all instances.
  */
 export function withRateLimit(handler: Handler, limit = 120): Handler {
   const counts = new Map<string, number>();
