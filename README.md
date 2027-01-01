@@ -93,9 +93,9 @@ No environment variables required.
 
 ### Rate limit
 
-Each visitor (IP address) can make up to 120 requests a minute to each API route, or 30 to the news route. After that the API answers `429` until the minute is over. Responses served from Vercel's cache don't count. To change the limits, see `lib/rate-limit.ts` and `app/api/news/route.ts`.
+Each server instance lets a visitor (IP address) make up to 120 requests a minute to each API route, or 30 to the news route. After that it answers `429` until the minute is over. Responses served from Vercel's cache don't count. To change the limits, see `lib/rate-limit.ts` and `app/api/news/route.ts`.
 
-Each server instance keeps its own count in memory. If you need a strict limit across all instances, add a [rate limit rule in the Vercel Firewall](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) as well.
+Vercel starts more instances as requests come in faster, and each one keeps its own count. So this slows a fast script down, but doesn't stop it: in a test, one got about five times the limit. A strict limit needs a count that all instances share, such as a [Vercel Firewall rule](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting), which Vercel may charge for.
 
 ---
 
