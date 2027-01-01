@@ -1,5 +1,6 @@
+import { parseSymbol } from "@/lib/symbols";
 import type { HistoricalBar, PriceHistory } from "@/lib/types";
-import { parseSymbol, yf } from "@/lib/yahoo";
+import { yf } from "@/lib/yahoo";
 import { NextRequest, NextResponse } from "next/server";
 
 // "1d" and "5d" look back further, then keep the latest sessions, to allow for weekends and holidays.

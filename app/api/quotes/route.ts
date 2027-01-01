@@ -1,6 +1,7 @@
 import { DEFAULT_WATCHLIST } from "@/lib/defaults";
+import { parseSymbols } from "@/lib/symbols";
 import type { QuoteData } from "@/lib/types";
-import { cleanName, parseSymbols, yf } from "@/lib/yahoo";
+import { cleanName, yf } from "@/lib/yahoo";
 import { NextRequest, NextResponse } from "next/server";
 import type { Quote } from "yahoo-finance2/modules/quote";
 

@@ -1,6 +1,7 @@
 import { toMajorUnit } from "@/lib/currency";
+import { parseSymbol } from "@/lib/symbols";
 import type { FundamentalsData } from "@/lib/types";
-import { parseSymbol, yf } from "@/lib/yahoo";
+import { yf } from "@/lib/yahoo";
 import { NextRequest, NextResponse } from "next/server";
 
 const toPercent = (ratio: number | undefined) => (ratio != null ? ratio * 100 : null);
