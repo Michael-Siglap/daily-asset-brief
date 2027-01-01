@@ -39,13 +39,19 @@ export const viewport: Viewport = {
   themeColor: "#09090b",
 };
 
+// Applies the saved theme before first paint. SettingsContext keeps it in sync afterwards.
+const themeScript = `(function(){try{var t=(JSON.parse(localStorage.getItem("dab_settings"))||{}).theme;if(t==="light"||(t==="system"&&!matchMedia("(prefers-color-scheme: dark)").matches)){var c=document.documentElement.classList;c.remove("dark");c.add("light")}}catch(e){}})()`;
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body
         className={`${sans.variable} ${mono.variable} font-sans bg-zinc-950 text-white antialiased`}
       >

@@ -2,9 +2,11 @@
 import { usePortfolio } from "@/context/PortfolioContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useToast } from "@/context/ToastContext";
-import { ArrowLeft } from "lucide-react";
+import { useRates } from "@/hooks/useMarketData";
+import { parseBackup, serializeBackup, type Backup } from "@/lib/portfolio";
+import { ArrowLeft, Download, Upload } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const THEME_OPTIONS = [
   { value: "dark" as const, label: "Dark" },
@@ -41,6 +43,7 @@ function SegmentedControl<T extends string | number>({
         <button
           key={String(opt.value)}
           onClick={() => onChange(opt.value)}
+          aria-pressed={value === opt.value}
           className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
             value === opt.value
               ? "bg-zinc-900 text-white shadow"
@@ -85,20 +88,31 @@ function Section({
 
 export default function SettingsPage() {
   const { settings, setTheme, setAutoRefreshInterval, setCurrency } = useSettings();
-  const { holdings, watchlist } = usePortfolio();
+  const { holdings, watchlist, clearHoldings, clearWatchlist, restoreBackup } = usePortfolio();
+  const { failed: ratesFailed } = useRates();
   const { toast } = useToast();
   const [confirmClear, setConfirmClear] = useState<"portfolio" | "watchlist" | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<Backup | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  function clearPortfolio() {
-    localStorage.setItem("dab_portfolio", "[]");
-    toast("Portfolio cleared", "info");
-    window.location.reload();
+  function downloadBackup() {
+    const url = URL.createObjectURL(
+      new Blob([serializeBackup({ holdings, watchlist })], { type: "application/json" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `asset-brief-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
-  function clearWatchlist() {
-    localStorage.setItem("dab_watchlist", "[]");
-    toast("Watchlist cleared", "info");
-    window.location.reload();
+  async function readBackup(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // so choosing the same file again still fires
+    if (!file) return;
+    const backup = parseBackup(await file.text());
+    if (backup) setPendingBackup(backup);
+    else toast("That file isn't a valid Asset Brief backup", "error");
   }
 
   return (
@@ -145,13 +159,78 @@ export default function SettingsPage() {
         <Section title="Currency">
           <div>
             <p className="text-white text-sm font-medium">Display Currency</p>
-            <p className="text-zinc-500 text-xs mt-0.5 mb-2">Prices and portfolio values will be converted</p>
+            <p className="text-zinc-500 text-xs mt-0.5 mb-2">Prices and portfolio values are converted at daily European Central Bank rates</p>
             <SegmentedControl
               options={CURRENCY_OPTIONS}
               value={settings.currency}
               onChange={setCurrency}
             />
+            {ratesFailed && settings.currency !== "USD" && (
+              <p role="alert" className="text-red-400 text-xs mt-2">
+                Exchange rates aren&apos;t available right now, so amounts are shown in their original currency.
+              </p>
+            )}
           </div>
+        </Section>
+
+        {/* Backup */}
+        <Section title="Backup">
+          <p className="text-white text-sm font-medium">Portfolio and watchlist</p>
+          <p className="text-zinc-500 text-xs mt-0.5 mb-3">
+            Your data is stored only in this browser. Save a copy to keep it safe or move it to another device.
+          </p>
+          {pendingBackup ? (
+            <div className="rounded-xl bg-zinc-800/60 p-3">
+              <p className="text-zinc-300 text-sm mb-3">
+                Replace your {holdings.length} holdings and {watchlist.length} watchlist items with{" "}
+                {pendingBackup.holdings.length} holdings and {pendingBackup.watchlist.length} watchlist items from the file?
+              </p>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setPendingBackup(null)}
+                  className="flex-1 text-zinc-300 text-sm py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    restoreBackup(pendingBackup);
+                    setPendingBackup(null);
+                    toast("Backup restored", "success");
+                  }}
+                  className="flex-1 text-on-accent text-sm font-medium py-2 rounded-lg bg-blue-600 hover:bg-blue-500 transition-colors"
+                >
+                  Replace
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <button
+                onClick={downloadBackup}
+                disabled={holdings.length + watchlist.length === 0}
+                className="flex-1 flex items-center justify-center gap-2 text-zinc-300 text-sm py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                Export
+              </button>
+              <button
+                onClick={() => fileRef.current?.click()}
+                className="flex-1 flex items-center justify-center gap-2 text-zinc-300 text-sm py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 transition-colors"
+              >
+                <Upload className="w-4 h-4" />
+                Import
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={readBackup}
+                aria-label="Import backup file"
+                className="hidden"
+              />
+            </div>
+          )}
         </Section>
 
         {/* About */}
@@ -191,8 +270,12 @@ export default function SettingsPage() {
                     Cancel
                   </button>
                   <button
-                    onClick={clearPortfolio}
-                    className="text-white text-sm px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 transition-colors"
+                    onClick={() => {
+                      clearHoldings();
+                      setConfirmClear(null);
+                      toast("Portfolio cleared", "info");
+                    }}
+                    className="text-on-accent text-sm px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 transition-colors"
                   >
                     Confirm
                   </button>
@@ -223,8 +306,12 @@ export default function SettingsPage() {
                     Cancel
                   </button>
                   <button
-                    onClick={clearWatchlist}
-                    className="text-white text-sm px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 transition-colors"
+                    onClick={() => {
+                      clearWatchlist();
+                      setConfirmClear(null);
+                      toast("Watchlist cleared", "info");
+                    }}
+                    className="text-on-accent text-sm px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 transition-colors"
                   >
                     Confirm
                   </button>

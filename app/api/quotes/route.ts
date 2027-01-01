@@ -1,75 +1,53 @@
-import { NextRequest, NextResponse } from "next/server";
-import YahooFinance from "yahoo-finance2";
-import type { QuoteData } from "@/lib/types";
 import { DEFAULT_WATCHLIST } from "@/lib/defaults";
+import type { QuoteData } from "@/lib/types";
+import { cleanName, parseSymbols, yf } from "@/lib/yahoo";
+import { NextRequest, NextResponse } from "next/server";
+import type { Quote } from "yahoo-finance2/modules/quote";
 
-const yf = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
-
-function categoryForSymbol(symbol: string): string {
-  if (symbol.startsWith("^")) return "index";
-  if (symbol.endsWith("-USD") || ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE"].includes(symbol)) return "crypto";
-  if (symbol.endsWith("=F")) return "commodity";
-  return "stock";
-}
+const CATEGORY_BY_TYPE: Record<string, string> = {
+  INDEX: "index",
+  CRYPTOCURRENCY: "crypto",
+  FUTURE: "commodity",
+};
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const rawSymbols = searchParams.get("symbols");
-
-  const symbolList = rawSymbols
-    ? rawSymbols.split(",").map((s) => s.trim()).filter(Boolean)
-    : DEFAULT_WATCHLIST.map((d) => d.symbol);
+  const requested = parseSymbols(req.nextUrl.searchParams.get("symbols") ?? "");
+  if (!requested) {
+    return NextResponse.json({ error: "Invalid symbols" }, { status: 400 });
+  }
+  const symbols = requested.length > 0 ? requested : DEFAULT_WATCHLIST.map((d) => d.symbol);
 
   try {
-    const results = await Promise.allSettled(
-      symbolList.map((symbol) => yf.quote(symbol))
-    );
+    // One request for all symbols. Yahoo leaves out any it doesn't know. Strict validation
+    // is off because one unusual instrument would otherwise fail the whole batch.
+    const results: Quote[] = await yf.quote(symbols, {}, { validateResult: false });
+    const found = new Map(results.map((q) => [q.symbol.toUpperCase(), q]));
 
-    const defaultMap = Object.fromEntries(DEFAULT_WATCHLIST.map((d) => [d.symbol, d]));
-
-    const quotes: QuoteData[] = results.map((result, i) => {
-      const symbol = symbolList[i];
-      const meta = defaultMap[symbol];
-
-      if (result.status === "rejected") {
-        return {
-          symbol,
-          name: meta?.name ?? symbol,
-          price: null,
-          change: null,
-          changePercent: null,
-          volume: null,
-          marketCap: null,
-          dayHigh: null,
-          dayLow: null,
-          fiftyTwoWeekHigh: null,
-          fiftyTwoWeekLow: null,
-          category: meta?.category ?? categoryForSymbol(symbol),
-        };
-      }
-
-      const q = result.value;
+    const quotes: QuoteData[] = symbols.map((symbol) => {
+      const q = found.get(symbol);
+      const preset = DEFAULT_WATCHLIST.find((d) => d.symbol === symbol);
       return {
         symbol,
-        name: q.shortName ?? meta?.name ?? symbol,
-        price: q.regularMarketPrice ?? null,
-        change: q.regularMarketChange ?? null,
-        changePercent: q.regularMarketChangePercent ?? null,
-        volume: q.regularMarketVolume ?? null,
-        marketCap: q.marketCap ?? null,
-        dayHigh: q.regularMarketDayHigh ?? null,
-        dayLow: q.regularMarketDayLow ?? null,
-        fiftyTwoWeekHigh: q.fiftyTwoWeekHigh ?? null,
-        fiftyTwoWeekLow: q.fiftyTwoWeekLow ?? null,
-        category: meta?.category ?? categoryForSymbol(symbol),
+        name: preset?.name ?? cleanName(q?.longName ?? q?.shortName) ?? symbol,
+        currency: q?.currency ?? "USD",
+        price: q?.regularMarketPrice ?? null,
+        change: q?.regularMarketChange ?? null,
+        changePercent: q?.regularMarketChangePercent ?? null,
+        volume: q?.regularMarketVolume ?? null,
+        marketCap: q?.marketCap ?? null,
+        dayHigh: q?.regularMarketDayHigh ?? null,
+        dayLow: q?.regularMarketDayLow ?? null,
+        fiftyTwoWeekHigh: q?.fiftyTwoWeekHigh ?? null,
+        fiftyTwoWeekLow: q?.fiftyTwoWeekLow ?? null,
+        category: preset?.category ?? CATEGORY_BY_TYPE[q?.quoteType ?? ""] ?? "stock",
       };
     });
 
     return NextResponse.json(quotes, {
-      headers: { "Cache-Control": "s-maxage=60, stale-while-revalidate=30" },
+      headers: { "Cache-Control": "s-maxage=20, stale-while-revalidate=40" },
     });
   } catch (err) {
-    console.error("Quotes API error:", err);
-    return NextResponse.json({ error: "Failed to fetch quotes" }, { status: 500 });
+    console.error("[quotes]", err);
+    return NextResponse.json({ error: "Failed to fetch quotes" }, { status: 502 });
   }
 }

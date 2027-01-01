@@ -1,75 +1,73 @@
+import type { HistoricalBar, PriceHistory } from "@/lib/types";
+import { parseSymbol, yf } from "@/lib/yahoo";
 import { NextRequest, NextResponse } from "next/server";
-import yahooFinance from "yahoo-finance2";
 
-const RANGE_MAP: Record<
-  string,
-  {
-    period1: string;
-    interval:
-      | "1m"
-      | "2m"
-      | "5m"
-      | "15m"
-      | "30m"
-      | "60m"
-      | "90m"
-      | "1h"
-      | "1d"
-      | "5d"
-      | "1wk"
-      | "1mo"
-      | "3mo";
-  }
-> = {
-  "1d": { period1: "1d", interval: "5m" },
-  "5d": { period1: "5d", interval: "15m" },
-  "1mo": { period1: "1mo", interval: "1d" },
-  "3mo": { period1: "3mo", interval: "1d" },
-  "6mo": { period1: "6mo", interval: "1wk" },
-  "1y": { period1: "1y", interval: "1wk" },
-};
+// "1d" and "5d" look back further, then keep the latest sessions, to allow for weekends and holidays.
+const RANGES = {
+  "1d": { days: 12, interval: "5m" },
+  "5d": { days: 12, interval: "15m" },
+  "1mo": { days: 31, interval: "1d" },
+  "3mo": { days: 92, interval: "1d" },
+  "6mo": { days: 183, interval: "1d" },
+  "1y": { days: 366, interval: "1wk" },
+} as const;
+
+const DAY = 86_400;
+
+function lastSessions(bars: HistoricalBar[], count: number): HistoricalBar[] {
+  const dayOf = (bar: HistoricalBar) => Math.floor(bar.time / DAY);
+  const days = new Set([...new Set(bars.map(dayOf))].slice(-count));
+  return bars.filter((bar) => days.has(dayOf(bar)));
+}
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
-  const symbol = searchParams.get("symbol");
-  const range = searchParams.get("range") ?? "1mo";
+  const symbol = parseSymbol(req.nextUrl.searchParams.get("symbol"));
+  const range = req.nextUrl.searchParams.get("range") ?? "1mo";
 
   if (!symbol) {
-    return NextResponse.json({ error: "symbol required" }, { status: 400 });
+    return NextResponse.json({ error: "A valid symbol is required" }, { status: 400 });
+  }
+  if (!Object.hasOwn(RANGES, range)) {
+    return NextResponse.json({ error: "Unsupported range" }, { status: 400 });
   }
 
-  const config = RANGE_MAP[range] ?? RANGE_MAP["1mo"];
+  const { days, interval } = RANGES[range as keyof typeof RANGES];
 
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const result = (await yahooFinance.chart(symbol, {
-      period1: config.period1,
-      interval: config.interval,
-    })) as any;
+    const { meta, quotes } = await yf.chart(symbol, {
+      period1: new Date(Date.now() - days * DAY * 1000),
+      interval,
+      includePrePost: false,
+    });
 
-    const bars = (
-      (result.quotes ?? result.indicators?.quote?.[0] ?? []) as any[]
-    )
-      .filter((q) => q.open != null && q.close != null)
-      .map((q) => ({
-        time: Math.floor(new Date(q.date).getTime() / 1000),
-        open: q.open!,
-        high: q.high!,
-        low: q.low!,
-        close: q.close!,
-        volume: q.volume ?? 0,
-      }));
+    let bars: HistoricalBar[] = quotes.flatMap((q) =>
+      q.open != null && q.high != null && q.low != null && q.close != null
+        ? [{
+            time: Math.floor(q.date.getTime() / 1000) + meta.gmtoffset,
+            open: q.open,
+            high: q.high,
+            low: q.low,
+            close: q.close,
+            volume: q.volume ?? 0,
+          }]
+        : [],
+    );
 
-    return NextResponse.json(bars, {
-      headers: {
-        "Cache-Control": "public, max-age=60, stale-while-revalidate=30",
-      },
+    if (range === "1d" && meta.instrumentType === "CRYPTOCURRENCY") {
+      // Crypto has no sessions: show the last 24 hours.
+      const cutoff = (bars.at(-1)?.time ?? 0) - DAY;
+      bars = bars.filter((bar) => bar.time > cutoff);
+    } else if (range === "1d") {
+      bars = lastSessions(bars, 1);
+    } else if (range === "5d") {
+      bars = lastSessions(bars, 5);
+    }
+
+    return NextResponse.json({ currency: meta.currency, bars } satisfies PriceHistory, {
+      headers: { "Cache-Control": "s-maxage=60, stale-while-revalidate=30" },
     });
   } catch (err) {
     console.error(`[history] ${symbol}:`, err);
-    return NextResponse.json(
-      { error: "Failed to fetch history" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Failed to fetch history" }, { status: 502 });
   }
 }

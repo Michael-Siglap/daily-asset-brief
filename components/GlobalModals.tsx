@@ -1,13 +1,25 @@
 "use client";
+import AddHoldingModal from "@/components/AddHoldingModal";
 import FundamentalsPanel from "@/components/FundamentalsPanel";
 import SearchModal from "@/components/SearchModal";
 import { useUI } from "@/context/UIContext";
 
 export default function GlobalModals() {
-  const { searchOpen, closeSearch, openFundamentals, activeSymbol, closeFundamentals } = useUI();
+  const {
+    searchOpen, closeSearch,
+    activeSymbol, openFundamentals, closeFundamentals,
+    holdingForm, openHoldingForm, closeHoldingForm,
+  } = useUI();
 
   return (
     <>
+      {activeSymbol && (
+        <FundamentalsPanel
+          key={activeSymbol}
+          symbol={activeSymbol}
+          onClose={closeFundamentals}
+        />
+      )}
       {searchOpen && (
         <SearchModal
           onClose={closeSearch}
@@ -15,14 +27,13 @@ export default function GlobalModals() {
             closeSearch();
             openFundamentals(sym);
           }}
+          onAddHolding={(initial) => {
+            closeSearch();
+            openHoldingForm({ mode: "add", initial });
+          }}
         />
       )}
-      {activeSymbol && (
-        <FundamentalsPanel
-          symbol={activeSymbol}
-          onClose={closeFundamentals}
-        />
-      )}
+      {holdingForm && <AddHoldingModal form={holdingForm} onClose={closeHoldingForm} />}
     </>
   );
 }

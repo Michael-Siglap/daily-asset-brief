@@ -1,20 +1,12 @@
 "use client";
-import { formatDistanceToNow } from "date-fns";
 import type { NewsItem } from "@/lib/types";
+import { formatDistanceToNow } from "date-fns";
 
 interface Props {
   item: NewsItem;
 }
 
 export default function NewsCard({ item }: Props) {
-  const ago = (() => {
-    try {
-      return formatDistanceToNow(new Date(item.publishedAt), { addSuffix: true });
-    } catch {
-      return "";
-    }
-  })();
-
   return (
     <a
       href={item.link}
@@ -23,11 +15,14 @@ export default function NewsCard({ item }: Props) {
       className="flex gap-3 p-3 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 transition-colors"
     >
       {item.thumbnail && (
+        // Already a small thumbnail on Yahoo's CDN, so the image optimizer would add nothing.
+        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={item.thumbnail}
           alt=""
+          loading="lazy"
           className="w-16 h-16 rounded-lg object-cover shrink-0 bg-zinc-800"
-          onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+          onError={(e) => { e.currentTarget.style.display = "none"; }}
         />
       )}
       <div className="flex-1 min-w-0">
@@ -35,7 +30,9 @@ export default function NewsCard({ item }: Props) {
         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
           <span className="text-xs text-zinc-500">{item.publisher}</span>
           <span className="text-zinc-700">·</span>
-          <span className="text-xs text-zinc-500">{ago}</span>
+          <span className="text-xs text-zinc-500">
+            {formatDistanceToNow(new Date(item.publishedAt), { addSuffix: true })}
+          </span>
           {item.relatedSymbols.slice(0, 3).map((s) => (
             <span key={s} className="text-xs bg-zinc-800 text-zinc-400 rounded px-1.5 py-0.5">{s}</span>
           ))}

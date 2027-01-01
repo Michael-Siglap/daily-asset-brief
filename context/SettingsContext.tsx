@@ -1,6 +1,8 @@
 "use client";
+import { useSystemPrefersDark } from "@/hooks/useClient";
+import { createPersistentStore } from "@/lib/storage";
 import type { AppSettings } from "@/lib/types";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect } from "react";
 
 const DEFAULTS: AppSettings = {
   theme: "dark",
@@ -8,11 +10,14 @@ const DEFAULTS: AppSettings = {
   currency: "USD",
 };
 
-const STORAGE_KEY = "dab_settings";
+const settingsStore = createPersistentStore<AppSettings>("dab_settings", DEFAULTS, (raw) => ({
+  ...DEFAULTS,
+  ...(raw as Partial<AppSettings> | null),
+}));
 
 interface SettingsContextValue {
   settings: AppSettings;
-  updateSettings: (updates: Partial<AppSettings>) => void;
+  isDark: boolean;
   setTheme: (theme: AppSettings["theme"]) => void;
   setAutoRefreshInterval: (
     interval: AppSettings["autoRefreshInterval"],
@@ -22,46 +27,29 @@ interface SettingsContextValue {
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
 
+const actions = {
+  setTheme: (theme: AppSettings["theme"]) =>
+    settingsStore.set((prev) => ({ ...prev, theme })),
+  setAutoRefreshInterval: (autoRefreshInterval: AppSettings["autoRefreshInterval"]) =>
+    settingsStore.set((prev) => ({ ...prev, autoRefreshInterval })),
+  setCurrency: (currency: AppSettings["currency"]) =>
+    settingsStore.set((prev) => ({ ...prev, currency })),
+};
+
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
-  const [settings, setSettings] = useState<AppSettings>(DEFAULTS);
+  const settings = settingsStore.use();
+  const systemDark = useSystemPrefersDark();
+  const isDark = settings.theme === "system" ? systemDark : settings.theme === "dark";
 
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) setSettings({ ...DEFAULTS, ...JSON.parse(stored) });
-    } catch {}
-  }, []);
-
-  // Apply theme class to <html>
+  // The inline script in app/layout.tsx sets the same class before first paint.
   useEffect(() => {
     const root = document.documentElement;
-    const effective =
-      settings.theme === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : settings.theme;
-    root.classList.remove("dark", "light");
-    root.classList.add(effective);
-  }, [settings.theme]);
-
-  function updateSettings(updates: Partial<AppSettings>) {
-    const next = { ...settings, ...updates };
-    setSettings(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  }
+    root.classList.toggle("dark", isDark);
+    root.classList.toggle("light", !isDark);
+  }, [isDark]);
 
   return (
-    <SettingsContext.Provider
-      value={{
-        settings,
-        updateSettings,
-        setTheme: (theme) => updateSettings({ theme }),
-        setAutoRefreshInterval: (autoRefreshInterval) =>
-          updateSettings({ autoRefreshInterval }),
-        setCurrency: (currency) => updateSettings({ currency }),
-      }}
-    >
+    <SettingsContext.Provider value={{ settings, isDark, ...actions }}>
       {children}
     </SettingsContext.Provider>
   );

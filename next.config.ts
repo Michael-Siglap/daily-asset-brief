@@ -1,14 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  images: {
-    remotePatterns: [
-      { protocol: "https", hostname: "**.yahoo.com" },
-      { protocol: "https", hostname: "**.yimg.com" },
-      { protocol: "https", hostname: "s.yimg.com" },
-      { protocol: "https", hostname: "media.zenfs.com" },
-    ],
-  },
+  // The app never uses next/image, so don't expose the image optimizer endpoint.
+  images: { unoptimized: true },
   async headers() {
     return [
       {

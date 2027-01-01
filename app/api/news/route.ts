@@ -1,59 +1,51 @@
-import { NextRequest, NextResponse } from "next/server";
-import YahooFinance from "yahoo-finance2";
 import type { NewsItem } from "@/lib/types";
-
-const yf = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
+import { parseSymbols, yf } from "@/lib/yahoo";
+import { NextRequest, NextResponse } from "next/server";
 
 const MARKET_SYMBOLS = ["SPY", "QQQ", "^GSPC", "BTC-USD", "GC=F", "CL=F"];
+// Each symbol costs one Yahoo request.
+const MAX_NEWS_SYMBOLS = 20;
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const rawSymbols = searchParams.get("symbols");
-  const mode = searchParams.get("mode") ?? "portfolio";
-
-  const symbolList = mode === "market"
-    ? MARKET_SYMBOLS
-    : (rawSymbols ? rawSymbols.split(",").map((s) => s.trim()).filter(Boolean) : MARKET_SYMBOLS);
-
-  try {
-    const newsMap = new Map<string, NewsItem>();
-
-    await Promise.allSettled(
-      symbolList.map(async (symbol) => {
-        try {
-          const result = await yf.search(symbol, { newsCount: 8, quotesCount: 0 });
-          for (const item of result.news ?? []) {
-            if (!newsMap.has(item.link)) {
-              newsMap.set(item.link, {
-                title: item.title,
-                publisher: item.publisher,
-                link: item.link,
-                publishedAt: new Date((item.providerPublishTime as unknown as number) * 1000).toISOString(),
-                relatedSymbols: [symbol],
-                thumbnail: (item as { thumbnail?: { resolutions?: { url: string }[] } }).thumbnail?.resolutions?.[0]?.url,
-              });
-            } else {
-              const existing = newsMap.get(item.link)!;
-              if (!existing.relatedSymbols.includes(symbol)) {
-                existing.relatedSymbols.push(symbol);
-              }
-            }
-          }
-        } catch {
-          // skip failed symbol
-        }
-      })
-    );
-
-    const news = Array.from(newsMap.values())
-      .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
-      .slice(0, 40);
-
-    return NextResponse.json(news, {
-      headers: { "Cache-Control": "s-maxage=120, stale-while-revalidate=60" },
-    });
-  } catch (err) {
-    console.error("News API error:", err);
-    return NextResponse.json({ error: "Failed to fetch news" }, { status: 500 });
+  const requested = parseSymbols(req.nextUrl.searchParams.get("symbols") ?? "");
+  if (!requested) {
+    return NextResponse.json({ error: "Invalid symbols" }, { status: 400 });
   }
+  const symbols = requested.length > 0 ? requested.slice(0, MAX_NEWS_SYMBOLS) : MARKET_SYMBOLS;
+
+  const results = await Promise.allSettled(
+    symbols.map((symbol) => yf.search(symbol, { newsCount: 8, quotesCount: 0 })),
+  );
+  if (results.every((r) => r.status === "rejected")) {
+    console.error("[news]", results[0].reason);
+    return NextResponse.json({ error: "Failed to fetch news" }, { status: 502 });
+  }
+
+  const byLink = new Map<string, NewsItem>();
+  results.forEach((result, i) => {
+    if (result.status === "rejected") return;
+    for (const item of result.value.news) {
+      const existing = byLink.get(item.link);
+      if (existing) {
+        existing.relatedSymbols.push(symbols[i]);
+        continue;
+      }
+      byLink.set(item.link, {
+        title: item.title,
+        publisher: item.publisher,
+        link: item.link,
+        publishedAt: item.providerPublishTime.toISOString(),
+        relatedSymbols: [symbols[i]],
+        thumbnail: item.thumbnail?.resolutions[0]?.url,
+      });
+    }
+  });
+
+  const news = [...byLink.values()]
+    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+    .slice(0, 40);
+
+  return NextResponse.json(news, {
+    headers: { "Cache-Control": "s-maxage=120, stale-while-revalidate=60" },
+  });
 }

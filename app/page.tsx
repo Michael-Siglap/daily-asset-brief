@@ -1,78 +1,74 @@
 "use client";
 import AssetCard from "@/components/AssetCard";
+import ErrorNotice from "@/components/ErrorNotice";
 import MarketStatus from "@/components/MarketStatus";
 import { SkeletonCard, SkeletonNews, SkeletonRow } from "@/components/LoadingSkeleton";
 import NewsCard from "@/components/NewsCard";
 import { usePortfolio } from "@/context/PortfolioContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useUI } from "@/context/UIContext";
-import { useNews, useQuotes } from "@/hooks/useQuotes";
+import { useNow } from "@/hooks/useClient";
+import { useNews, useQuotes } from "@/hooks/useMarketData";
+import { useMoney } from "@/hooks/useMoney";
 import { DEFAULT_WATCHLIST } from "@/lib/defaults";
-import type { HoldingWithValue } from "@/lib/types";
-import { colorForChange, formatCurrency, formatPercent } from "@/lib/utils";
+import { summarizeHoldings, valueHoldings } from "@/lib/portfolio";
+import { colorForChange, formatPercent } from "@/lib/utils";
 import { RefreshCw, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
 
+const DEFAULT_SYMBOLS = DEFAULT_WATCHLIST.map((d) => d.symbol);
+
+function updatedLabel(now: number, fetchedAt: number): string {
+  const minutes = Math.floor((now - fetchedAt) / 60_000);
+  return minutes < 1 ? "Updated just now" : `Updated ${minutes}m ago`;
+}
+
 export default function DashboardPage() {
-  const { holdings } = usePortfolio();
+  const { holdings, watchlist } = usePortfolio();
   const { settings } = useSettings();
   const { openSearch, openFundamentals } = useUI();
-
-  const allSymbols = useMemo(() => {
-    const defaults = DEFAULT_WATCHLIST.map((d) => d.symbol);
-    const portfolio = holdings.map((h) => h.symbol);
-    return [...new Set([...defaults, ...portfolio])];
-  }, [holdings]);
+  const { money, rates } = useMoney();
+  const now = useNow(10_000);
 
   const portfolioSymbols = holdings.map((h) => h.symbol);
+  const watchlistSymbols = new Set(watchlist.map((w) => w.symbol));
   const {
     data: quotes,
     loading: quotesLoading,
-    lastUpdated,
-  } = useQuotes(allSymbols, settings.autoRefreshInterval);
-  const { data: news, loading: newsLoading } = useNews(
-    portfolioSymbols.length > 0
-      ? portfolioSymbols
-      : DEFAULT_WATCHLIST.slice(0, 5).map((d) => d.symbol),
-    portfolioSymbols.length > 0 ? "portfolio" : "market",
+    failed: quotesFailed,
+    refreshing,
+    fetchedAt,
+    refetch,
+  } = useQuotes(
+    [...new Set([...DEFAULT_SYMBOLS, ...portfolioSymbols, ...watchlistSymbols])],
+    settings.autoRefreshInterval,
   );
+  const {
+    data: news,
+    loading: newsLoading,
+    refetch: refetchNews,
+  } = useNews(portfolioSymbols);
 
   const portfolioSummary = useMemo(() => {
     if (holdings.length === 0) return null;
-    const quoteMap = Object.fromEntries(quotes.map((q) => [q.symbol, q]));
-    const items: HoldingWithValue[] = holdings.map((h) => {
-      const q = quoteMap[h.symbol];
-      const currentPrice = q?.price ?? null;
-      const currentValue = currentPrice != null ? currentPrice * h.quantity : null;
-      const costBasis = h.purchasePrice * h.quantity;
-      const pnl = currentValue != null ? currentValue - costBasis : null;
-      const pnlPercent = pnl != null ? (pnl / costBasis) * 100 : null;
-      return { ...h, currentPrice, currentValue, costBasis, pnl, pnlPercent, changePercent: q?.changePercent ?? null };
-    });
-    const totalValue = items.reduce((s, h) => s + (h.currentValue ?? h.costBasis), 0);
-    const totalCost = items.reduce((s, h) => s + h.costBasis, 0);
-    const totalPnl = totalValue - totalCost;
-    const totalPnlPct = (totalPnl / totalCost) * 100;
-    return { items, totalValue, totalCost, totalPnl, totalPnlPct };
-  }, [holdings, quotes]);
+    const items = valueHoldings(holdings, quotes, rates);
+    return { items, ...summarizeHoldings(items) };
+  }, [holdings, quotes, rates]);
 
-  const today = new Date().toLocaleDateString("en-US", {
+  // Rendered in the browser only: the page is prerendered, so the server's date would be the build date.
+  const today = now && new Date(now).toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
     day: "numeric",
   });
 
-  const indices = quotes.filter((q) => q.category === "index");
-  const stocks = quotes.filter((q) => q.category === "stock");
-  const crypto = quotes.filter((q) => q.category === "crypto");
-  const commodities = quotes.filter((q) => q.category === "commodity");
-
-  function timeAgo(date: Date) {
-    const secs = Math.floor((Date.now() - date.getTime()) / 1000);
-    if (secs < 60) return `${secs}s ago`;
-    return `${Math.floor(secs / 60)}m ago`;
-  }
+  const watched = quotes.filter((q) => watchlistSymbols.has(q.symbol));
+  const others = quotes.filter((q) => !watchlistSymbols.has(q.symbol));
+  const indices = others.filter((q) => q.category === "index");
+  const stocks = others.filter((q) => q.category === "stock");
+  const crypto = others.filter((q) => q.category === "crypto");
+  const commodities = others.filter((q) => q.category === "commodity");
 
   return (
     <div className="px-4 md:px-6 lg:px-8 pt-8 pb-4 max-w-6xl mx-auto">
@@ -80,17 +76,21 @@ export default function DashboardPage() {
       <div className="flex items-start justify-between mb-6">
         <div>
           <div className="flex items-center gap-2 mb-0.5">
-            <p className="text-zinc-500 text-xs">{today}</p>
+            <p className="text-zinc-500 text-xs min-h-4">{today}</p>
             <span className="md:hidden">
               <MarketStatus showLabel={false} />
             </span>
           </div>
           <h1 className="text-white text-2xl font-bold">Morning Brief</h1>
-          {lastUpdated && (
-            <p className="text-zinc-600 text-xs mt-0.5 flex items-center gap-1">
-              <RefreshCw className="w-3 h-3" />
-              Updated {timeAgo(lastUpdated)}
-            </p>
+          {now && fetchedAt && (
+            <button
+              onClick={refetch}
+              title="Refresh prices"
+              className="text-zinc-500 hover:text-zinc-300 text-xs mt-0.5 py-1 flex items-center gap-1 transition-colors"
+            >
+              <RefreshCw className={`w-3 h-3 ${refreshing ? "animate-spin" : ""}`} />
+              {updatedLabel(now, fetchedAt)}
+            </button>
           )}
         </div>
         <div className="flex items-center gap-2 pt-1">
@@ -115,32 +115,50 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left / main column */}
         <div className="lg:col-span-2 space-y-6">
+          {quotesFailed && (
+            <ErrorNotice
+              message={
+                portfolioSummary && quotes.length === 0
+                  ? "Couldn't load the latest prices. Your holdings are shown at cost."
+                  : "Couldn't load the latest prices."
+              }
+              onRetry={refetch}
+            />
+          )}
+
           {/* Portfolio Summary */}
           {portfolioSummary && (
             <div className="rounded-2xl bg-gradient-to-br from-blue-600/20 to-indigo-900/10 border border-blue-500/20 p-5">
               <p className="text-zinc-400 text-xs mb-1">Portfolio Value</p>
               <p className="text-white text-3xl font-bold font-mono">
-                {formatCurrency(portfolioSummary.totalValue)}
+                {money(portfolioSummary.totalValue)}
               </p>
               <div className="flex items-center gap-2 mt-1">
                 <span className={`text-sm font-semibold ${colorForChange(portfolioSummary.totalPnl)}`}>
                   {portfolioSummary.totalPnl >= 0 ? "+" : ""}
-                  {formatCurrency(portfolioSummary.totalPnl)}
+                  {money(portfolioSummary.totalPnl)}
                 </span>
                 <span className={`text-sm ${colorForChange(portfolioSummary.totalPnlPct)}`}>
                   ({formatPercent(portfolioSummary.totalPnlPct)})
                 </span>
                 <span className="text-zinc-500 text-xs">all time</span>
               </div>
+              <p className="text-sm mt-0.5">
+                <span className={`font-semibold ${colorForChange(portfolioSummary.dayChange)}`}>
+                  {portfolioSummary.dayChange >= 0 ? "+" : ""}
+                  {money(portfolioSummary.dayChange)} ({formatPercent(portfolioSummary.dayChangePct)})
+                </span>{" "}
+                <span className="text-zinc-500 text-xs">latest session</span>
+              </p>
               <p className="text-zinc-600 text-xs mt-0.5">
-                Cost basis {formatCurrency(portfolioSummary.totalCost)}
+                Cost basis {money(portfolioSummary.totalCost)}
               </p>
               <div className="mt-4 space-y-2">
                 {portfolioSummary.items.slice(0, 4).map((h) => (
                   <button
                     key={h.symbol}
                     onClick={() => openFundamentals(h.symbol)}
-                    className="w-full flex justify-between items-center hover:bg-white/5 rounded-lg px-2 py-1 -mx-2 transition-colors"
+                    className="w-[calc(100%+1rem)] flex justify-between items-center hover:bg-white/5 rounded-lg px-2 py-1 -mx-2 transition-colors"
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-white text-sm font-semibold">{h.symbol}</span>
@@ -148,7 +166,7 @@ export default function DashboardPage() {
                     </div>
                     <div className="text-right">
                       <span className="text-white text-sm font-mono">
-                        {formatCurrency(h.currentValue ?? h.costBasis)}
+                        {money(h.currentValue ?? h.costBasis)}
                       </span>
                       {h.pnlPercent != null && (
                         <span className={`text-xs font-mono ml-2 ${colorForChange(h.pnlPercent)}`}>
@@ -165,6 +183,18 @@ export default function DashboardPage() {
                 )}
               </div>
             </div>
+          )}
+
+          {/* Watchlist */}
+          {watched.length > 0 && (
+            <section>
+              <h2 className="text-zinc-400 text-xs uppercase tracking-wider mb-3">Your Watchlist</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {watched.map((q) => (
+                  <AssetCard key={q.symbol} quote={q} compact onClick={() => openFundamentals(q.symbol)} />
+                ))}
+              </div>
+            </section>
           )}
 
           {/* Indices */}
@@ -188,20 +218,23 @@ export default function DashboardPage() {
           )}
 
           {/* Stocks */}
-          <section>
-            <h2 className="text-zinc-400 text-xs uppercase tracking-wider mb-3">Stocks</h2>
-            {quotesLoading ? (
+          {quotesLoading ? (
+            <section>
+              <h2 className="text-zinc-400 text-xs uppercase tracking-wider mb-3">Stocks</h2>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                 {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
               </div>
-            ) : (
+            </section>
+          ) : stocks.length > 0 && (
+            <section>
+              <h2 className="text-zinc-400 text-xs uppercase tracking-wider mb-3">Stocks</h2>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                 {stocks.map((q) => (
                   <AssetCard key={q.symbol} quote={q} onClick={() => openFundamentals(q.symbol)} />
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          )}
 
           {/* Crypto */}
           {!quotesLoading && crypto.length > 0 && (
@@ -239,12 +272,14 @@ export default function DashboardPage() {
             <div className="space-y-2">
               {Array.from({ length: 5 }).map((_, i) => <SkeletonNews key={i} />)}
             </div>
-          ) : (
+          ) : news ? (
             <div className="space-y-2">
-              {news.slice(0, 8).map((item, i) => (
-                <NewsCard key={i} item={item} />
+              {news.slice(0, 8).map((item) => (
+                <NewsCard key={item.link} item={item} />
               ))}
             </div>
+          ) : (
+            <ErrorNotice message="Couldn't load news." onRetry={refetchNews} />
           )}
         </div>
       </div>

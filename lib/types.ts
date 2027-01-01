@@ -1,6 +1,7 @@
 export interface QuoteData {
   symbol: string;
   name: string;
+  currency: string; // as quoted by Yahoo, e.g. "USD" or "GBp" (pence)
   price: number | null;
   change: number | null;
   changePercent: number | null;
@@ -13,16 +14,26 @@ export interface QuoteData {
   category: string;
 }
 
+export interface Mover {
+  symbol: string;
+  name: string;
+  currency: string;
+  price: number | null;
+  changePercent: number | null;
+}
+
 export interface FundamentalsData {
   symbol: string;
+  currency: string; // per-share figures
+  financialCurrency: string; // balance sheet totals
   dividendRate: number | null;
   dividendYield: number | null;
   exDividendDate: string | null;
   payoutRatio: number | null;
   peRatio: number | null;
   pbRatio: number | null;
-  currentRatio: number | null; // assets / liabilities
-  debtToEquity: number | null;
+  currentRatio: number | null; // current assets / current liabilities
+  debtToEquity: number | null; // percent
   epsTrailing: number | null;
   revenueGrowth: number | null;
   profitMargins: number | null;
@@ -48,17 +59,19 @@ export interface PortfolioHolding {
   symbol: string;
   name: string;
   quantity: number;
-  purchasePrice: number;
+  purchasePrice: number; // USD
   purchaseDate?: string;
   category: string;
 }
 
+/** All amounts are in USD. */
 export interface HoldingWithValue extends PortfolioHolding {
   currentPrice: number | null;
   currentValue: number | null;
   costBasis: number;
   pnl: number | null;
   pnlPercent: number | null;
+  dayChange: number | null;
   changePercent: number | null;
 }
 
@@ -76,12 +89,17 @@ export interface AppSettings {
 }
 
 export interface HistoricalBar {
-  time: number; // Unix timestamp (seconds)
+  time: number; // seconds, shifted to exchange-local time for the chart axis
   open: number;
   high: number;
   low: number;
   close: number;
   volume: number;
+}
+
+export interface PriceHistory {
+  currency: string;
+  bars: HistoricalBar[];
 }
 
 export interface SearchResult {

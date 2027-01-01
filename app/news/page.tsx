@@ -1,30 +1,30 @@
 "use client";
+import ErrorNotice from "@/components/ErrorNotice";
 import { SkeletonNews } from "@/components/LoadingSkeleton";
 import NewsCard from "@/components/NewsCard";
 import { usePortfolio } from "@/context/PortfolioContext";
 import { useUI } from "@/context/UIContext";
-import { useNews, useQuotes } from "@/hooks/useQuotes";
-import { DEFAULT_WATCHLIST } from "@/lib/defaults";
+import { useNews, useQuotes } from "@/hooks/useMarketData";
+import { useMoney } from "@/hooks/useMoney";
+import { colorForChange, formatPercent } from "@/lib/utils";
 import { Briefcase, Globe } from "lucide-react";
 import { useState } from "react";
 
 type Mode = "portfolio" | "market";
 
+const DIVIDEND_SYMBOLS = ["AAPL", "MSFT", "JNJ", "KO", "XOM", "JPM"];
+
 export default function NewsPage() {
   const { holdings } = usePortfolio();
   const { openFundamentals } = useUI();
-  const [mode, setMode] = useState<Mode>(holdings.length > 0 ? "portfolio" : "market");
+  const { price } = useMoney();
+  const [chosenMode, setMode] = useState<Mode | null>(null);
+  const mode = chosenMode ?? (holdings.length > 0 ? "portfolio" : "market");
 
   const portfolioSymbols = holdings.map((h) => h.symbol);
-  const { data: news, loading } = useNews(mode === "portfolio" ? portfolioSymbols : [], mode);
+  const { data: news, loading, refetch } = useNews(mode === "portfolio" ? portfolioSymbols : []);
 
-  const dividendSymbols = [
-    "AAPL", "MSFT", "JNJ", "KO", "XOM", "JPM",
-    ...portfolioSymbols,
-  ]
-    .filter((v, i, a) => a.indexOf(v) === i)
-    .slice(0, 8);
-  const { data: divQuotes } = useQuotes(dividendSymbols);
+  const { data: divQuotes } = useQuotes(DIVIDEND_SYMBOLS);
 
   return (
     <div className="px-4 md:px-6 lg:px-8 pt-8 pb-4 max-w-6xl mx-auto">
@@ -67,7 +67,7 @@ export default function NewsPage() {
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-zinc-400 text-xs uppercase tracking-wider">
               {mode === "portfolio" ? "Portfolio News" : "Top Market News"}
-              {!loading && (
+              {news && (
                 <span className="ml-2 text-zinc-600">({news.length})</span>
               )}
             </h2>
@@ -77,6 +77,8 @@ export default function NewsPage() {
             <div className="space-y-2">
               {Array.from({ length: 6 }).map((_, i) => <SkeletonNews key={i} />)}
             </div>
+          ) : !news ? (
+            <ErrorNotice message="Couldn't load news." onRetry={refetch} />
           ) : news.length === 0 ? (
             <div className="text-center py-16">
               <Globe className="w-10 h-10 text-zinc-700 mx-auto mb-3" />
@@ -85,7 +87,7 @@ export default function NewsPage() {
             </div>
           ) : (
             <div className="space-y-2">
-              {news.map((item, i) => <NewsCard key={i} item={item} />)}
+              {news.map((item) => <NewsCard key={item.link} item={item} />)}
             </div>
           )}
         </div>
@@ -109,20 +111,10 @@ export default function NewsPage() {
                 </div>
                 <div className="text-right">
                   <span className="text-zinc-300 text-sm font-mono">
-                    {q.price != null ? `$${q.price.toFixed(2)}` : "—"}
+                    {price(q.price, q)}
                   </span>
-                  <p
-                    className={`text-xs font-mono ${
-                      q.changePercent != null && q.changePercent > 0
-                        ? "text-emerald-400"
-                        : q.changePercent != null && q.changePercent < 0
-                        ? "text-red-400"
-                        : "text-zinc-500"
-                    }`}
-                  >
-                    {q.changePercent != null
-                      ? `${q.changePercent >= 0 ? "+" : ""}${q.changePercent.toFixed(2)}%`
-                      : "—"}
+                  <p className={`text-xs font-mono ${colorForChange(q.changePercent)}`}>
+                    {formatPercent(q.changePercent)}
                   </p>
                 </div>
               </button>

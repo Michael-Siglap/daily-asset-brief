@@ -1,4 +1,5 @@
 "use client";
+import { useMoney } from "@/hooks/useMoney";
 import type { HoldingWithValue } from "@/lib/types";
 import {
   Cell,
@@ -52,6 +53,7 @@ function CustomLabel(props: PieLabelRenderProps) {
 }
 
 export default function AllocationChart({ holdings }: Props) {
+  const { money } = useMoney();
   if (holdings.length < 2) return null;
 
   const totalValue = holdings.reduce(
@@ -63,11 +65,10 @@ export default function AllocationChart({ holdings }: Props) {
   const data = holdings.map((h) => ({
     name: h.symbol,
     value: h.currentValue ?? h.costBasis,
-    pnlPercent: h.pnlPercent,
   }));
 
   return (
-    <div className="rounded-2xl bg-zinc-900 dark:bg-zinc-900 light:bg-gray-50 border border-zinc-800 dark:border-zinc-800 light:border-gray-200 p-4 mb-5">
+    <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-4 mb-5">
       <h3 className="text-zinc-400 text-xs uppercase tracking-wider mb-3">
         Allocation
       </h3>
@@ -93,35 +94,23 @@ export default function AllocationChart({ holdings }: Props) {
             ))}
           </Pie>
           <Tooltip
-            formatter={(value) => {
-              const num = typeof value === "number" ? value : Number(value);
-              return [
-                `$${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-                "Value",
-              ] as [string, string];
-            }}
+            formatter={(value) => money(Number(value))}
             contentStyle={{
-              background: "#18181b",
-              border: "1px solid #27272a",
+              background: "var(--color-zinc-900)",
+              border: "1px solid var(--color-zinc-800)",
               borderRadius: 8,
               fontSize: 12,
             }}
-            labelStyle={{ color: "#fff" }}
-            itemStyle={{ color: "#a1a1aa" }}
+            itemStyle={{ color: "var(--color-white)" }}
           />
           <Legend
             iconType="circle"
             iconSize={8}
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            formatter={(value: string, entry: any) => {
-              const val = entry?.payload?.value;
-              const pct =
-                typeof val === "number"
-                  ? ((val / totalValue) * 100).toFixed(1)
-                  : "0.0";
+            formatter={(symbol: string) => {
+              const value = data.find((d) => d.name === symbol)?.value ?? 0;
               return (
-                <span style={{ color: "#a1a1aa", fontSize: 11 }}>
-                  {value} {pct}%
+                <span className="text-zinc-400 text-[11px]">
+                  {symbol} {((value / totalValue) * 100).toFixed(1)}%
                 </span>
               );
             }}

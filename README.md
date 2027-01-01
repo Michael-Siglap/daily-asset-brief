@@ -8,12 +8,17 @@ A free, open-source mobile-first financial dashboard for your morning briefing. 
 
 ## Features
 
-- **Morning Brief** — Daily snapshot of indices, stocks, crypto, and commodities with live prices and % change
-- **Portfolio Tracker** — Add your holdings with purchase price and quantity; see real-time P&L, cost basis, and total value
-- **Fundamentals Panel** — Tap any asset to see dividend yield, ex-dividend date, payout ratio, assets/liabilities ratio, P/E, debt/equity, free cash flow, profit margins, and more
+- **Morning Brief** — Daily snapshot of your watchlist, indices, stocks, crypto, and commodities, with live prices and % change
+- **Portfolio Tracker** — Add and edit holdings; see real-time P&L, the latest session's change, cost basis, and allocation. Buying more of a holding averages the cost
+- **Price Charts** — Line or candlestick charts from 1 day to 1 year
+- **Fundamentals Panel** — Tap any asset to see its trading range, market cap, dividends, P/E, price/book, current ratio, debt/equity, free cash flow, margins, and more
+- **Search & Watchlist** — Find any Yahoo Finance ticker with ⌘K and star it
 - **News Feed** — Toggle between portfolio-specific news and broad market news
-- **Top Movers** — Live gainers and losers across stocks, crypto, and commodities
-- **No API Key Required** — Powered entirely by Yahoo Finance (free, no signup)
+- **Top Movers** — The day's biggest gainers and losers across the US stock market
+- **Your Currency** — Show prices and portfolio values in USD, EUR, GBP, or JPY, including for stocks quoted in other currencies
+- **Light & Dark Themes** — Or follow your system setting
+- **Backup** — Export your portfolio and watchlist to a file and import it on another device
+- **No API Key Required** — Prices from Yahoo Finance, exchange rates from the European Central Bank via [Frankfurter](https://frankfurter.dev)
 - **PWA Ready** — Install to your iPhone or Android home screen like a native app
 
 ---
@@ -23,9 +28,12 @@ A free, open-source mobile-first financial dashboard for your morning briefing. 
 | Layer | Technology |
 | --- | --- |
 | Framework | [Next.js 16](https://nextjs.org) (App Router, Turbopack) |
-| Language | TypeScript |
-| Styling | Tailwind CSS |
-| Data | [yahoo-finance2 v3](https://github.com/gadicc/yahoo-finance2) |
+| UI | React 19 |
+| Language | TypeScript 6 |
+| Styling | Tailwind CSS 4 |
+| Charts | [Lightweight Charts](https://github.com/tradingview/lightweight-charts), [Recharts](https://recharts.org) |
+| Data fetching | [SWR](https://swr.vercel.app) |
+| Data | [yahoo-finance2 v4](https://github.com/gadicc/yahoo-finance2) |
 | Runtime | [Bun](https://bun.sh) |
 | State | React Context + localStorage |
 | Deployment | [Vercel](https://vercel.com) |
@@ -37,6 +45,7 @@ A free, open-source mobile-first financial dashboard for your morning briefing. 
 ### Prerequisites
 
 - [Bun](https://bun.sh) — install with `curl -fsSL https://bun.sh/install | bash`
+- [Node.js](https://nodejs.org) 22 or newer
 
 ### Installation
 
@@ -57,6 +66,16 @@ No `.env` file needed — there are no API keys.
 bun run build
 bun start
 ```
+
+### Checks
+
+```bash
+bun run test       # unit tests
+bun run typecheck
+bun run lint
+```
+
+> TypeScript stays on 6.x for now: the ESLint parser doesn't support TypeScript 7 yet.
 
 ---
 
@@ -100,13 +119,16 @@ daily-asset-brief/
 │   ├── news/page.tsx         # News feed
 │   └── api/
 │       ├── quotes/           # Live prices
+│       ├── history/          # Price chart data
+│       ├── search/           # Ticker search
+│       ├── currency/         # Exchange rates
 │       ├── fundamentals/     # P/E, dividends, ratios
 │       ├── news/             # Yahoo Finance news
 │       └── movers/           # Top gainers & losers
 ├── components/               # Reusable UI components
-├── context/                  # Portfolio state (localStorage)
-├── hooks/                    # Data fetching hooks
-└── lib/                      # Types, utils, default watchlist
+├── context/                  # Portfolio, settings and UI state (localStorage)
+├── hooks/                    # Data fetching and formatting hooks
+└── lib/                      # Portfolio math, currency, market hours, types
 ```
 
 ---
@@ -132,14 +154,12 @@ Contributions, bug reports, and feature ideas are very welcome. This project is 
 
 ### Ideas for improvement
 
-- Price charts (sparklines or candlestick)
+- Sparklines on asset cards
 - Dividend calendar view
 - Price alerts and push notifications
 - Forex and bond support
-- Dark/light mode toggle
-- Currency conversion for non-USD users
-- Watchlist customisation (add/remove from default list)
-- Better accessibility (screen reader support)
+- Customising the default list of assets
+- Better accessibility (focus management in dialogs)
 
 ### How to submit changes
 
