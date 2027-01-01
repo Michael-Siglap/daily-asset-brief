@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { NextRequest } from "next/server";
 import { convert } from "./currency";
 import { isUsMarketOpen, nyseHolidays } from "./market";
 import {
@@ -9,6 +10,7 @@ import {
   summarizeHoldings,
   valueHoldings,
 } from "./portfolio";
+import { withRateLimit } from "./rate-limit";
 import { MAX_NEWS_SYMBOLS, MAX_SYMBOLS, newsUrl, parseSymbols, quoteUrls } from "./symbols";
 import type { PortfolioHolding, QuoteData } from "./types";
 import { formatMoney } from "./utils";
@@ -103,6 +105,41 @@ describe("symbol requests", () => {
   test("keeps news within its limit", () => {
     expect(received(newsUrl(["APPLE INC", ...many(300)]))).toEqual(many(MAX_NEWS_SYMBOLS));
     expect(newsUrl(["APPLE INC"])).toBe("/api/news");
+  });
+});
+
+describe("rate limit", () => {
+  const limited = () => withRateLimit(async () => new Response("ok"), 2);
+  const from = (ip?: string) =>
+    new NextRequest("http://localhost/api", { headers: ip ? { "x-forwarded-for": ip } : {} });
+  const statuses = async (get: ReturnType<typeof limited>, ...ips: (string | undefined)[]) => {
+    const result: number[] = [];
+    for (const ip of ips) result.push((await get(from(ip))).status);
+    return result;
+  };
+  afterEach(() => void setSystemTime());
+
+  test("counts each visitor separately, and each route separately", async () => {
+    const get = limited();
+    expect(await statuses(get, "1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2")).toEqual([200, 200, 429, 200]);
+    expect(await statuses(limited(), "1.1.1.1")).toEqual([200]);
+  });
+  test("says when to come back, and lets the visitor in again then", async () => {
+    setSystemTime(new Date("2027-01-04T12:00:00Z"));
+    const get = limited();
+    await statuses(get, "1.1.1.1", "1.1.1.1");
+    setSystemTime(new Date("2027-01-04T12:00:45Z"));
+    const refused = await get(from("1.1.1.1"));
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("Retry-After")).toBe("15");
+    expect(refused.headers.get("Cache-Control")).toBe("no-store");
+    setSystemTime(new Date("2027-01-04T12:00:59Z"));
+    expect(await statuses(get, "1.1.1.1")).toEqual([429]);
+    setSystemTime(new Date("2027-01-04T12:01:00Z"));
+    expect(await statuses(get, "1.1.1.1")).toEqual([200]);
+  });
+  test("doesn't limit requests without an address", async () => {
+    expect(await statuses(limited(), undefined, undefined, undefined)).toEqual([200, 200, 200]);
   });
 });
 

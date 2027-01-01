@@ -1,8 +1,9 @@
 import { DEFAULT_WATCHLIST } from "@/lib/defaults";
+import { withRateLimit } from "@/lib/rate-limit";
 import { parseSymbols } from "@/lib/symbols";
 import type { QuoteData } from "@/lib/types";
 import { cleanName, yf } from "@/lib/yahoo";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import type { Quote } from "yahoo-finance2/modules/quote";
 
 const CATEGORY_BY_TYPE: Record<string, string> = {
@@ -11,7 +12,7 @@ const CATEGORY_BY_TYPE: Record<string, string> = {
   FUTURE: "commodity",
 };
 
-export async function GET(req: NextRequest) {
+export const GET = withRateLimit(async (req) => {
   const requested = parseSymbols(req.nextUrl.searchParams.get("symbols") ?? "");
   if (!requested) {
     return NextResponse.json({ error: "Invalid symbols" }, { status: 400 });
@@ -51,4 +52,4 @@ export async function GET(req: NextRequest) {
     console.error("[quotes]", err);
     return NextResponse.json({ error: "Failed to fetch quotes" }, { status: 502 });
   }
-}
+});

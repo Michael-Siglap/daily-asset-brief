@@ -1,8 +1,9 @@
+import { withRateLimit } from "@/lib/rate-limit";
 import type { SearchResult } from "@/lib/types";
 import { cleanName, yf } from "@/lib/yahoo";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-export async function GET(req: NextRequest) {
+export const GET = withRateLimit(async (req) => {
   const q = req.nextUrl.searchParams.get("q")?.trim().slice(0, 100);
   if (!q) return NextResponse.json([]);
 
@@ -30,4 +31,4 @@ export async function GET(req: NextRequest) {
     console.error("[search]", err);
     return NextResponse.json({ error: "Search failed" }, { status: 502 });
   }
-}
+});

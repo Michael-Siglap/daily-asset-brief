@@ -1,11 +1,15 @@
+import { withRateLimit } from "@/lib/rate-limit";
 import { MAX_NEWS_SYMBOLS, parseSymbols } from "@/lib/symbols";
 import type { NewsItem } from "@/lib/types";
 import { yf } from "@/lib/yahoo";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 const MARKET_SYMBOLS = ["SPY", "QQQ", "^GSPC", "BTC-USD", "GC=F", "CL=F"];
 
-export async function GET(req: NextRequest) {
+// Lower than the other routes, because one request here makes up to 20 requests to Yahoo.
+const REQUESTS_PER_MINUTE = 30;
+
+export const GET = withRateLimit(async (req) => {
   const requested = parseSymbols(req.nextUrl.searchParams.get("symbols") ?? "");
   if (!requested) {
     return NextResponse.json({ error: "Invalid symbols" }, { status: 400 });
@@ -47,4 +51,4 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(news, {
     headers: { "Cache-Control": "s-maxage=120, stale-while-revalidate=60" },
   });
-}
+}, REQUESTS_PER_MINUTE);
