@@ -1,15 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
-import YahooFinance from "yahoo-finance2";
+import { toMajorUnit } from "@/lib/currency";
 import type { FundamentalsData } from "@/lib/types";
+import { parseSymbol, yf } from "@/lib/yahoo";
+import { NextRequest, NextResponse } from "next/server";
 
-const yf = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
+const toPercent = (ratio: number | undefined) => (ratio != null ? ratio * 100 : null);
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const symbol = searchParams.get("symbol");
-
+  const symbol = parseSymbol(req.nextUrl.searchParams.get("symbol"));
   if (!symbol) {
-    return NextResponse.json({ error: "symbol required" }, { status: 400 });
+    return NextResponse.json({ error: "A valid symbol is required" }, { status: 400 });
   }
 
   try {
@@ -21,40 +20,40 @@ export async function GET(req: NextRequest) {
     const fd = result.financialData;
     const ks = result.defaultKeyStatistics;
     const ap = result.assetProfile;
-
-    let exDivDate: string | null = null;
-    if (sd?.exDividendDate) {
-      const d = new Date(sd.exDividendDate);
-      exDivDate = isNaN(d.getTime()) ? null : d.toISOString().split("T")[0];
-    }
+    // Yahoo reports per-share figures in pounds even where the price is in pence, and divides
+    // that price by a book value in pounds, which makes price/book 100 times too high.
+    const quoteCurrency = sd?.currency ?? "USD";
+    const { currency } = toMajorUnit(0, quoteCurrency);
 
     const data: FundamentalsData = {
       symbol,
+      currency,
+      financialCurrency: fd?.financialCurrency ?? currency,
       dividendRate: sd?.dividendRate ?? null,
-      dividendYield: sd?.dividendYield != null ? (sd.dividendYield as number) * 100 : null,
-      exDividendDate: exDivDate,
-      payoutRatio: sd?.payoutRatio != null ? (sd.payoutRatio as number) * 100 : null,
+      dividendYield: toPercent(sd?.dividendYield),
+      exDividendDate: sd?.exDividendDate?.toISOString().split("T")[0] ?? null,
+      payoutRatio: toPercent(sd?.payoutRatio),
       peRatio: sd?.trailingPE ?? null,
-      pbRatio: sd?.priceToBook != null ? (sd.priceToBook as number) : null,
+      pbRatio: ks?.priceToBook != null ? toMajorUnit(ks.priceToBook, quoteCurrency).amount : null,
       currentRatio: fd?.currentRatio ?? null,
       debtToEquity: fd?.debtToEquity ?? null,
       epsTrailing: ks?.trailingEps ?? null,
-      revenueGrowth: fd?.revenueGrowth != null ? (fd.revenueGrowth as number) * 100 : null,
-      profitMargins: fd?.profitMargins != null ? (fd.profitMargins as number) * 100 : null,
+      revenueGrowth: toPercent(fd?.revenueGrowth),
+      profitMargins: toPercent(fd?.profitMargins),
       totalCash: fd?.totalCash ?? null,
       totalDebt: fd?.totalDebt ?? null,
       freeCashflow: fd?.freeCashflow ?? null,
-      returnOnEquity: fd?.returnOnEquity != null ? (fd.returnOnEquity as number) * 100 : null,
+      returnOnEquity: toPercent(fd?.returnOnEquity),
       sector: ap?.sector ?? null,
       industry: ap?.industry ?? null,
-      description: ap?.longBusinessSummary ?? null,
+      description: ap?.longBusinessSummary ?? ap?.description ?? null,
     };
 
     return NextResponse.json(data, {
       headers: { "Cache-Control": "s-maxage=300, stale-while-revalidate=60" },
     });
   } catch (err) {
-    console.error("Fundamentals API error for", symbol, err);
-    return NextResponse.json({ error: "Failed to fetch fundamentals" }, { status: 500 });
+    console.error(`[fundamentals] ${symbol}:`, err);
+    return NextResponse.json({ error: "Failed to fetch fundamentals" }, { status: 502 });
   }
 }

@@ -1,6 +1,7 @@
 "use client";
-import { formatCurrency, formatPercent, colorForChange, bgColorForChange } from "@/lib/utils";
+import { useMoney } from "@/hooks/useMoney";
 import type { QuoteData } from "@/lib/types";
+import { bgColorForChange, colorForChange, formatPercent } from "@/lib/utils";
 
 interface Props {
   quote: QuoteData;
@@ -16,6 +17,7 @@ const CATEGORY_ICON: Record<string, string> = {
 };
 
 export default function AssetCard({ quote, onClick, compact = false }: Props) {
+  const { price } = useMoney();
   const changeColor = colorForChange(quote.changePercent);
   const bgColor = bgColorForChange(quote.changePercent);
 
@@ -33,7 +35,7 @@ export default function AssetCard({ quote, onClick, compact = false }: Props) {
           </div>
         </div>
         <div className="text-right ml-2 shrink-0">
-          <p className="font-mono font-semibold text-sm text-white">{formatCurrency(quote.price)}</p>
+          <p className="font-mono font-semibold text-sm text-white">{price(quote.price, quote)}</p>
           <p className={`font-mono text-xs ${changeColor}`}>{formatPercent(quote.changePercent)}</p>
         </div>
       </button>
@@ -54,15 +56,15 @@ export default function AssetCard({ quote, onClick, compact = false }: Props) {
           <p className="text-zinc-400 text-xs mt-0.5 truncate max-w-[120px]">{quote.name}</p>
         </div>
         <div className="text-right">
-          <p className="font-mono font-bold text-white">{formatCurrency(quote.price)}</p>
+          <p className="font-mono font-bold text-white">{price(quote.price, quote)}</p>
           <p className={`font-mono text-sm font-semibold ${changeColor}`}>
             {formatPercent(quote.changePercent)}
           </p>
         </div>
       </div>
       <div className="flex justify-between text-xs text-zinc-500 mt-1">
-        <span>H: {formatCurrency(quote.dayHigh)}</span>
-        <span>L: {formatCurrency(quote.dayLow)}</span>
+        <span>H: {price(quote.dayHigh, quote)}</span>
+        <span>L: {price(quote.dayLow, quote)}</span>
       </div>
     </button>
   );

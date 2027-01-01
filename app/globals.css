@@ -1,22 +1,39 @@
 @import "tailwindcss";
 
-:root {
-  --background: #09090b;
-  --foreground: #fafafa;
+@theme {
+  /* Text on solid blue or red, which stays white in both themes */
+  --color-on-accent: #ffffff;
 }
-
-.light {
-  --background: #ffffff;
-  --foreground: #09090b;
-}
-
-@custom-variant light (.light &);
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
+}
+
+:root {
+  color-scheme: dark;
+}
+
+/*
+ * Components are written for the dark theme. Light mode flips the gray scale they
+ * use and darkens the text accents, so no component needs its own light styles.
+ */
+.light {
+  color-scheme: light;
+  --color-white: #18181b;
+  --color-zinc-200: #27272a;
+  --color-zinc-300: #3f3f46;
+  --color-zinc-400: #52525b;
+  --color-zinc-500: #6b6b74;
+  --color-zinc-600: #7c7c86;
+  --color-zinc-700: #d4d4d8;
+  --color-zinc-800: #e4e4e7;
+  --color-zinc-900: #ffffff;
+  --color-zinc-950: #f4f4f5;
+  --color-blue-400: #2563eb;
+  --color-emerald-400: #047857;
+  --color-red-400: #dc2626;
+  --color-yellow-400: #a16207;
 }
 
 * {
@@ -24,10 +41,20 @@
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
   overscroll-behavior-y: none;
+  /* Installed on an iPhone, the page extends under the status bar */
+  padding-top: env(safe-area-inset-top);
+}
+
+/* iOS always draws white status bar text in the installed app, so keep it on black */
+.light body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top);
+  background: #09090b;
+  z-index: 60;
 }
 
 /* iOS safe area support */
@@ -44,31 +71,11 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3f3f46;
+  background: var(--color-zinc-700);
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #52525b;
-}
-
-/* Line clamp utilities */
-.line-clamp-2 {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.line-clamp-3 {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-.line-clamp-6 {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
+  background: var(--color-zinc-600);
 }
 
 /* Animations */
@@ -126,13 +133,11 @@ body {
   animation: scale-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Page header top spacing that accounts for sidebar */
-.page-header {
-  padding-top: 2.5rem;
-}
-
-@media (min-width: 768px) {
-  .page-header {
-    padding-top: 2rem;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

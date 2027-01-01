@@ -1,14 +1,15 @@
 "use client";
-import AddHoldingModal from "@/components/AddHoldingModal";
 import AllocationChart from "@/components/AllocationChart";
 import AssetCard from "@/components/AssetCard";
+import ErrorNotice from "@/components/ErrorNotice";
 import { usePortfolio } from "@/context/PortfolioContext";
 import { useSettings } from "@/context/SettingsContext";
 import { useToast } from "@/context/ToastContext";
 import { useUI } from "@/context/UIContext";
-import { useQuotes } from "@/hooks/useQuotes";
-import type { HoldingWithValue } from "@/lib/types";
-import { colorForChange, formatCurrency, formatPercent } from "@/lib/utils";
+import { useQuotes } from "@/hooks/useMarketData";
+import { useMoney } from "@/hooks/useMoney";
+import { summarizeHoldings, valueHoldings } from "@/lib/portfolio";
+import { colorForChange, formatPercent } from "@/lib/utils";
 import { Plus, Star } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -16,39 +17,25 @@ export default function PortfolioPage() {
   const { holdings, removeHolding, watchlist, removeFromWatchlist } = usePortfolio();
   const { settings } = useSettings();
   const { toast } = useToast();
-  const { openFundamentals } = useUI();
+  const { openFundamentals, openHoldingForm } = useUI();
+  const { money, rates } = useMoney();
   const [tab, setTab] = useState<"holdings" | "watchlist">("holdings");
-  const [showAdd, setShowAdd] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-  const symbols = holdings.map((h) => h.symbol);
-  const { data: quotes, loading } = useQuotes(
-    symbols.length > 0 ? symbols : undefined,
+  const { data: quotes, failed, refetch } = useQuotes(
+    holdings.map((h) => h.symbol),
+    settings.autoRefreshInterval,
+  );
+  const { data: watchlistQuotes, loading: wlLoading } = useQuotes(
+    watchlist.map((w) => w.symbol),
     settings.autoRefreshInterval,
   );
 
-  const watchlistSymbols = watchlist.map((w) => w.symbol);
-  const { data: watchlistQuotes, loading: wlLoading } = useQuotes(
-    watchlistSymbols.length > 0 ? watchlistSymbols : undefined,
+  const enriched = useMemo(
+    () => valueHoldings(holdings, quotes, rates),
+    [holdings, quotes, rates],
   );
-
-  const enriched = useMemo((): HoldingWithValue[] => {
-    const quoteMap = Object.fromEntries(quotes.map((q) => [q.symbol, q]));
-    return holdings.map((h) => {
-      const q = quoteMap[h.symbol];
-      const currentPrice = q?.price ?? null;
-      const currentValue = currentPrice != null ? currentPrice * h.quantity : null;
-      const costBasis = h.purchasePrice * h.quantity;
-      const pnl = currentValue != null ? currentValue - costBasis : null;
-      const pnlPercent = pnl != null ? (pnl / costBasis) * 100 : null;
-      return { ...h, currentPrice, currentValue, costBasis, pnl, pnlPercent, changePercent: q?.changePercent ?? null };
-    });
-  }, [holdings, quotes]);
-
-  const totalValue = enriched.reduce((s, h) => s + (h.currentValue ?? h.costBasis), 0);
-  const totalCost = enriched.reduce((s, h) => s + h.costBasis, 0);
-  const totalPnl = totalValue - totalCost;
-  const totalPnlPct = totalCost > 0 ? (totalPnl / totalCost) * 100 : 0;
+  const { totalValue, totalCost, totalPnl, totalPnlPct } = summarizeHoldings(enriched);
 
   return (
     <div className="px-4 md:px-6 lg:px-8 pt-8 pb-4 max-w-6xl mx-auto">
@@ -56,8 +43,8 @@ export default function PortfolioPage() {
       <div className="flex justify-between items-center mb-5">
         <h1 className="text-white text-2xl font-bold">Portfolio</h1>
         <button
-          onClick={() => setShowAdd(true)}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl px-4 py-2.5 transition-colors"
+          onClick={() => openHoldingForm({ mode: "add" })}
+          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-on-accent text-sm font-semibold rounded-xl px-4 py-2.5 transition-colors"
         >
           <Plus className="w-4 h-4" />
           <span>Add</span>
@@ -98,24 +85,33 @@ export default function PortfolioPage() {
                 Add stocks, crypto, or commodities to track your portfolio performance
               </p>
               <button
-                onClick={() => setShowAdd(true)}
-                className="mt-6 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl px-6 py-3 transition-colors"
+                onClick={() => openHoldingForm({ mode: "add" })}
+                className="mt-6 bg-blue-600 hover:bg-blue-500 text-on-accent font-semibold rounded-xl px-6 py-3 transition-colors"
               >
                 Add your first holding
               </button>
             </div>
           ) : (
             <>
+              {failed && (
+                <div className="mb-5">
+                  <ErrorNotice
+                    message="Couldn't load the latest prices. Holdings without a price are shown at cost."
+                    onRetry={refetch}
+                  />
+                </div>
+              )}
+
               {/* Summary stats */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
                 <div className="rounded-xl bg-zinc-900 border border-zinc-800/60 p-4">
                   <p className="text-zinc-500 text-xs mb-1">Total Value</p>
-                  <p className="text-white text-lg font-bold font-mono">{formatCurrency(totalValue)}</p>
+                  <p className="text-white text-lg font-bold font-mono">{money(totalValue)}</p>
                 </div>
                 <div className="rounded-xl bg-zinc-900 border border-zinc-800/60 p-4">
                   <p className="text-zinc-500 text-xs mb-1">All-time P&amp;L</p>
                   <p className={`text-lg font-bold font-mono ${colorForChange(totalPnl)}`}>
-                    {totalPnl >= 0 ? "+" : ""}{formatCurrency(totalPnl)}
+                    {totalPnl >= 0 ? "+" : ""}{money(totalPnl)}
                   </p>
                   <p className={`text-xs font-mono ${colorForChange(totalPnlPct)}`}>
                     {formatPercent(totalPnlPct)}
@@ -123,7 +119,7 @@ export default function PortfolioPage() {
                 </div>
                 <div className="rounded-xl bg-zinc-900 border border-zinc-800/60 p-4">
                   <p className="text-zinc-500 text-xs mb-1">Cost Basis</p>
-                  <p className="text-zinc-200 font-semibold font-mono">{formatCurrency(totalCost)}</p>
+                  <p className="text-zinc-200 font-semibold font-mono">{money(totalCost)}</p>
                 </div>
                 <div className="rounded-xl bg-zinc-900 border border-zinc-800/60 p-4">
                   <p className="text-zinc-500 text-xs mb-1">Holdings</p>
@@ -159,7 +155,7 @@ export default function PortfolioPage() {
                           </div>
                           <div className="text-right">
                             <p className="text-white font-bold font-mono">
-                              {formatCurrency(h.currentValue ?? h.costBasis)}
+                              {money(h.currentValue ?? h.costBasis)}
                             </p>
                             {h.pnlPercent != null && (
                               <p className={`text-sm font-semibold font-mono ${colorForChange(h.pnlPercent)}`}>
@@ -172,15 +168,15 @@ export default function PortfolioPage() {
                         <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mt-3 pt-3 border-t border-zinc-800/60">
                           {[
                             { label: "Qty", value: String(h.quantity) },
-                            { label: "Avg Cost", value: formatCurrency(h.purchasePrice) },
-                            { label: "Current", value: h.currentPrice ? formatCurrency(h.currentPrice) : "—" },
-                            { label: "Cost Basis", value: formatCurrency(h.costBasis) },
+                            { label: "Avg Cost", value: money(h.purchasePrice) },
+                            { label: "Current", value: money(h.currentPrice) },
+                            { label: "Cost Basis", value: money(h.costBasis) },
                             {
-                              label: "P&L $",
-                              value: h.pnl != null ? `${h.pnl >= 0 ? "+" : ""}${formatCurrency(h.pnl)}` : "—",
+                              label: "P&L",
+                              value: h.pnl != null ? `${h.pnl >= 0 ? "+" : ""}${money(h.pnl)}` : "—",
                               color: colorForChange(h.pnl),
                             },
-                            { label: "Today", value: h.changePercent != null ? formatPercent(h.changePercent) : "—", color: colorForChange(h.changePercent) },
+                            { label: "Today", value: formatPercent(h.changePercent), color: colorForChange(h.changePercent) },
                           ].map(({ label, value, color }) => (
                             <div key={label}>
                               <p className="text-zinc-600 text-xs">{label}</p>
@@ -214,12 +210,23 @@ export default function PortfolioPage() {
                             </button>
                           </div>
                         ) : (
-                          <button
-                            onClick={() => setConfirmDelete(h.symbol)}
-                            className="w-full py-1.5 rounded-lg bg-zinc-800/60 text-zinc-500 text-xs font-medium hover:text-red-400 hover:bg-red-900/10 transition-colors"
-                          >
-                            Remove holding
-                          </button>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => {
+                                const holding = holdings.find((x) => x.symbol === h.symbol);
+                                if (holding) openHoldingForm({ mode: "edit", initial: holding });
+                              }}
+                              className="flex-1 py-1.5 rounded-lg bg-zinc-800/60 text-zinc-500 text-xs font-medium hover:text-white hover:bg-zinc-800 transition-colors"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => setConfirmDelete(h.symbol)}
+                              className="flex-1 py-1.5 rounded-lg bg-zinc-800/60 text-zinc-500 text-xs font-medium hover:text-red-400 hover:bg-red-900/10 transition-colors"
+                            >
+                              Remove
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -287,8 +294,6 @@ export default function PortfolioPage() {
           )}
         </div>
       )}
-
-      {showAdd && <AddHoldingModal onClose={() => setShowAdd(false)} />}
     </div>
   );
 }

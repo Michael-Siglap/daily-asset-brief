@@ -28,7 +28,7 @@ export default function FloatingTopBar() {
       {/* Brand mark */}
       <div className="flex items-center px-1.5 mr-0.5">
         <div className="w-5 h-5 rounded-md bg-blue-600 flex items-center justify-center">
-          <Zap className="w-3 h-3 text-white" fill="currentColor" />
+          <Zap className="w-3 h-3 text-on-accent" fill="currentColor" />
         </div>
       </div>
 

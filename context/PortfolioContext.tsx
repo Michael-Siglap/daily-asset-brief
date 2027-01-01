@@ -1,81 +1,70 @@
 "use client";
+import { mergeHolding, parseHoldings, parseWatchlist, type Backup } from "@/lib/portfolio";
+import { createPersistentStore } from "@/lib/storage";
 import type { PortfolioHolding, WatchlistItem } from "@/lib/types";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext } from "react";
 
 interface PortfolioContextValue {
   holdings: PortfolioHolding[];
+  /** Adds to the existing position if the symbol is already held. */
   addHolding: (h: PortfolioHolding) => void;
   removeHolding: (symbol: string) => void;
   updateHolding: (symbol: string, updates: Partial<PortfolioHolding>) => void;
+  clearHoldings: () => void;
   watchlist: WatchlistItem[];
   addToWatchlist: (item: WatchlistItem) => void;
   removeFromWatchlist: (symbol: string) => void;
+  clearWatchlist: () => void;
+  restoreBackup: (backup: Backup) => void;
 }
 
 const PortfolioContext = createContext<PortfolioContextValue | null>(null);
-const STORAGE_KEY = "dab_portfolio";
-const WATCHLIST_KEY = "dab_watchlist";
+
+const holdingsStore = createPersistentStore<PortfolioHolding[]>("dab_portfolio", [], parseHoldings);
+const watchlistStore = createPersistentStore<WatchlistItem[]>("dab_watchlist", [], parseWatchlist);
+
+const actions = {
+  addHolding(h: PortfolioHolding) {
+    holdingsStore.set((prev) =>
+      prev.some((x) => x.symbol === h.symbol)
+        ? prev.map((x) => (x.symbol === h.symbol ? mergeHolding(x, h) : x))
+        : [...prev, h],
+    );
+  },
+  removeHolding(symbol: string) {
+    holdingsStore.set((prev) => prev.filter((h) => h.symbol !== symbol));
+  },
+  updateHolding(symbol: string, updates: Partial<PortfolioHolding>) {
+    holdingsStore.set((prev) =>
+      prev.map((h) => (h.symbol === symbol ? { ...h, ...updates } : h)),
+    );
+  },
+  clearHoldings() {
+    holdingsStore.set(() => []);
+  },
+  addToWatchlist(item: WatchlistItem) {
+    watchlistStore.set((prev) =>
+      prev.some((w) => w.symbol === item.symbol) ? prev : [...prev, item],
+    );
+  },
+  removeFromWatchlist(symbol: string) {
+    watchlistStore.set((prev) => prev.filter((w) => w.symbol !== symbol));
+  },
+  clearWatchlist() {
+    watchlistStore.set(() => []);
+  },
+  restoreBackup(backup: Backup) {
+    holdingsStore.set(() => backup.holdings);
+    watchlistStore.set(() => backup.watchlist);
+  },
+};
 
 export function PortfolioProvider({ children }: { children: React.ReactNode }) {
-  const [holdings, setHoldings] = useState<PortfolioHolding[]>([]);
-  const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) setHoldings(JSON.parse(stored));
-    } catch {}
-    try {
-      const storedWl = localStorage.getItem(WATCHLIST_KEY);
-      if (storedWl) setWatchlist(JSON.parse(storedWl));
-    } catch {}
-  }, []);
-
-  function persist(next: PortfolioHolding[]) {
-    setHoldings(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  }
-
-  function persistWatchlist(next: WatchlistItem[]) {
-    setWatchlist(next);
-    localStorage.setItem(WATCHLIST_KEY, JSON.stringify(next));
-  }
-
-  function addHolding(h: PortfolioHolding) {
-    persist([...holdings.filter((x) => x.symbol !== h.symbol), h]);
-  }
-
-  function removeHolding(symbol: string) {
-    persist(holdings.filter((h) => h.symbol !== symbol));
-  }
-
-  function updateHolding(symbol: string, updates: Partial<PortfolioHolding>) {
-    persist(
-      holdings.map((h) => (h.symbol === symbol ? { ...h, ...updates } : h)),
-    );
-  }
-
-  function addToWatchlist(item: WatchlistItem) {
-    if (watchlist.some((w) => w.symbol === item.symbol)) return;
-    persistWatchlist([...watchlist, item]);
-  }
-
-  function removeFromWatchlist(symbol: string) {
-    persistWatchlist(watchlist.filter((w) => w.symbol !== symbol));
-  }
+  const holdings = holdingsStore.use();
+  const watchlist = watchlistStore.use();
 
   return (
-    <PortfolioContext.Provider
-      value={{
-        holdings,
-        addHolding,
-        removeHolding,
-        updateHolding,
-        watchlist,
-        addToWatchlist,
-        removeFromWatchlist,
-      }}
-    >
+    <PortfolioContext.Provider value={{ holdings, watchlist, ...actions }}>
       {children}
     </PortfolioContext.Provider>
   );

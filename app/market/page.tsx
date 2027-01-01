@@ -1,26 +1,35 @@
 "use client";
 import AssetCard from "@/components/AssetCard";
+import ErrorNotice from "@/components/ErrorNotice";
 import { SkeletonCard, SkeletonRow } from "@/components/LoadingSkeleton";
 import { useSettings } from "@/context/SettingsContext";
 import { useUI } from "@/context/UIContext";
-import { useMovers, useQuotes } from "@/hooks/useQuotes";
+import { useMovers, useQuotes } from "@/hooks/useMarketData";
+import { useMoney } from "@/hooks/useMoney";
 import { DEFAULT_WATCHLIST } from "@/lib/defaults";
-import { colorForChange, formatCurrency, formatPercent } from "@/lib/utils";
+import { colorForChange, formatPercent } from "@/lib/utils";
 import { Search, TrendingDown, TrendingUp } from "lucide-react";
+import { useState } from "react";
 
 const TABS = ["Overview", "Gainers", "Losers"] as const;
 type Tab = (typeof TABS)[number];
 
-import { useState } from "react";
+const SYMBOLS = DEFAULT_WATCHLIST.map((d) => d.symbol);
 
 export default function MarketPage() {
   const [tab, setTab] = useState<Tab>("Overview");
   const { settings } = useSettings();
   const { openSearch, openFundamentals } = useUI();
 
-  const allSymbols = DEFAULT_WATCHLIST.map((d) => d.symbol);
-  const { data: quotes, loading: quotesLoading } = useQuotes(allSymbols, settings.autoRefreshInterval);
-  const { data: movers, loading: moversLoading } = useMovers();
+  const { price } = useMoney();
+  const {
+    data: quotes,
+    loading: quotesLoading,
+    failed: quotesFailed,
+    refetch: refetchQuotes,
+  } = useQuotes(SYMBOLS, settings.autoRefreshInterval);
+  const { data: movers, loading: moversLoading, refetch: refetchMovers } = useMovers();
+  const moverList = (tab === "Gainers" ? movers?.gainers : movers?.losers) ?? [];
 
   const indices = quotes.filter((q) => q.category === "index");
   const stocks = quotes.filter((q) => q.category === "stock");
@@ -61,6 +70,9 @@ export default function MarketPage() {
 
       {tab === "Overview" && (
         <div className="space-y-8 pb-6">
+          {quotesFailed && (
+            <ErrorNotice message="Couldn't load the latest prices." onRetry={refetchQuotes} />
+          )}
           {/* Indices */}
           <section>
             <h2 className="text-zinc-400 text-xs uppercase tracking-wider mb-3">Indices</h2>
@@ -137,13 +149,13 @@ export default function MarketPage() {
               <TrendingDown className="w-4 h-4 text-red-400" />
             )}
             <p className="text-zinc-400 text-xs uppercase tracking-wider">
-              Top {tab === "Gainers" ? "Gainers" : "Losers"} Today
+              Top US {tab === "Gainers" ? "Gainers" : "Losers"}, latest session
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pb-6">
             {moversLoading
               ? Array.from({ length: 8 }).map((_, i) => <SkeletonRow key={i} />)
-              : (tab === "Gainers" ? movers.gainers : movers.losers).map((item) => (
+              : moverList.map((item) => (
                   <button
                     key={item.symbol}
                     onClick={() => openFundamentals(item.symbol)}
@@ -154,7 +166,7 @@ export default function MarketPage() {
                       <p className="text-zinc-500 text-xs truncate max-w-[180px]">{item.name}</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-white font-mono text-sm">{formatCurrency(item.price)}</p>
+                      <p className="text-white font-mono text-sm">{price(item.price, item)}</p>
                       <p className={`font-mono text-sm font-semibold ${colorForChange(item.changePercent)}`}>
                         {formatPercent(item.changePercent)}
                       </p>
@@ -162,7 +174,10 @@ export default function MarketPage() {
                   </button>
                 ))}
           </div>
-          {!moversLoading && (tab === "Gainers" ? movers.gainers : movers.losers).length === 0 && (
+          {!moversLoading && !movers && (
+            <ErrorNotice message="Couldn't load today's movers." onRetry={refetchMovers} />
+          )}
+          {movers && moverList.length === 0 && (
             <p className="text-zinc-500 text-center py-12">No data available</p>
           )}
         </div>

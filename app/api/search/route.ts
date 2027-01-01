@@ -1,42 +1,33 @@
 import type { SearchResult } from "@/lib/types";
+import { cleanName, yf } from "@/lib/yahoo";
 import { NextRequest, NextResponse } from "next/server";
-import yahooFinance from "yahoo-finance2";
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
-  const q = searchParams.get("q")?.trim();
-
-  if (!q || q.length < 1) {
-    return NextResponse.json([], { status: 200 });
-  }
+  const q = req.nextUrl.searchParams.get("q")?.trim().slice(0, 100);
+  if (!q) return NextResponse.json([]);
 
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const result = (await yahooFinance.search(q, { newsCount: 0 })) as any;
+    const { quotes } = await yf.search(q, { newsCount: 0, quotesCount: 15 });
 
-    const quotes: SearchResult[] = ((result.quotes ?? []) as any[])
-      .filter((item) => item.symbol && item.quoteType !== "MUTUALFUND")
-      .slice(0, 10)
-      .map((item) => ({
-        symbol: item.symbol,
-        name:
-          "longname" in item && item.longname
-            ? String(item.longname)
-            : "shortname" in item && item.shortname
-              ? String(item.shortname)
-              : item.symbol,
-        exchange:
-          "exchange" in item && item.exchange ? String(item.exchange) : "",
-        quoteType: item.quoteType ?? "",
-      }));
+    const results: SearchResult[] = quotes
+      .flatMap((item) =>
+        // Entries outside Yahoo Finance (e.g. private companies) have no quote page.
+        item.isYahooFinance && item.quoteType !== "MUTUALFUND"
+          ? [{
+              symbol: item.symbol,
+              name: cleanName(item.longname ?? item.shortname) ?? item.symbol,
+              exchange: item.exchDisp ?? item.exchange,
+              quoteType: item.quoteType,
+            }]
+          : [],
+      )
+      .slice(0, 10);
 
-    return NextResponse.json(quotes, {
-      headers: {
-        "Cache-Control": "public, max-age=30, stale-while-revalidate=10",
-      },
+    return NextResponse.json(results, {
+      headers: { "Cache-Control": "s-maxage=300, stale-while-revalidate=600" },
     });
   } catch (err) {
     console.error("[search]", err);
-    return NextResponse.json([], { status: 200 });
+    return NextResponse.json({ error: "Search failed" }, { status: 502 });
   }
 }
