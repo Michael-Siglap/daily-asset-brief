@@ -1,8 +1,9 @@
 import type { Rates } from "@/lib/currency";
+import { withRateLimit } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 
 /** Exchange rates as units per 1 USD (European Central Bank, updated each working day). */
-export async function GET() {
+export const GET = withRateLimit(async () => {
   try {
     const res = await fetch("https://api.frankfurter.dev/v1/latest?base=USD", {
       next: { revalidate: 3600 },
@@ -17,4 +18,4 @@ export async function GET() {
     console.error("[currency]", err);
     return NextResponse.json({ error: "Failed to fetch exchange rates" }, { status: 502 });
   }
-}
+});

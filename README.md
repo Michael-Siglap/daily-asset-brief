@@ -91,6 +91,12 @@ The fastest way is Vercel:
 
 No environment variables required.
 
+### Rate limit
+
+Each visitor (IP address) can make up to 120 requests a minute to each API route, or 30 to the news route. After that the API answers `429` until the minute is over. Responses served from Vercel's cache don't count. To change the limits, see `lib/rate-limit.ts` and `app/api/news/route.ts`.
+
+Each server instance keeps its own count in memory. If you need a strict limit across all instances, add a [rate limit rule in the Vercel Firewall](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) as well.
+
 ---
 
 ## Install as a Mobile App (PWA)

@@ -1,12 +1,13 @@
 import { toMajorUnit } from "@/lib/currency";
+import { withRateLimit } from "@/lib/rate-limit";
 import { parseSymbol } from "@/lib/symbols";
 import type { FundamentalsData } from "@/lib/types";
 import { yf } from "@/lib/yahoo";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 const toPercent = (ratio: number | undefined) => (ratio != null ? ratio * 100 : null);
 
-export async function GET(req: NextRequest) {
+export const GET = withRateLimit(async (req) => {
   const symbol = parseSymbol(req.nextUrl.searchParams.get("symbol"));
   if (!symbol) {
     return NextResponse.json({ error: "A valid symbol is required" }, { status: 400 });
@@ -57,4 +58,4 @@ export async function GET(req: NextRequest) {
     console.error(`[fundamentals] ${symbol}:`, err);
     return NextResponse.json({ error: "Failed to fetch fundamentals" }, { status: 502 });
   }
-}
+});

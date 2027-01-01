@@ -1,7 +1,8 @@
+import { withRateLimit } from "@/lib/rate-limit";
 import { parseSymbol } from "@/lib/symbols";
 import type { HistoricalBar, PriceHistory } from "@/lib/types";
 import { yf } from "@/lib/yahoo";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 // "1d" and "5d" look back further, then keep the latest sessions, to allow for weekends and holidays.
 const RANGES = {
@@ -21,7 +22,7 @@ function lastSessions(bars: HistoricalBar[], count: number): HistoricalBar[] {
   return bars.filter((bar) => days.has(dayOf(bar)));
 }
 
-export async function GET(req: NextRequest) {
+export const GET = withRateLimit(async (req) => {
   const symbol = parseSymbol(req.nextUrl.searchParams.get("symbol"));
   const range = req.nextUrl.searchParams.get("range") ?? "1mo";
 
@@ -71,4 +72,4 @@ export async function GET(req: NextRequest) {
     console.error(`[history] ${symbol}:`, err);
     return NextResponse.json({ error: "Failed to fetch history" }, { status: 502 });
   }
-}
+});
