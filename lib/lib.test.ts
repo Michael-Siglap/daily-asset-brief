@@ -9,6 +9,7 @@ import {
   summarizeHoldings,
   valueHoldings,
 } from "./portfolio";
+import { MAX_NEWS_SYMBOLS, MAX_SYMBOLS, newsUrl, parseSymbols, quoteUrls } from "./symbols";
 import type { PortfolioHolding, QuoteData } from "./types";
 import { formatMoney } from "./utils";
 
@@ -78,6 +79,30 @@ describe("portfolio", () => {
     const merged = mergeHolding(holding(), holding({ quantity: 30, purchasePrice: 200 }));
     expect(merged.quantity).toBe(40);
     expect(merged.purchasePrice).toBe(175);
+  });
+});
+
+describe("symbol requests", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `SYM${i}`);
+  // What the API would see: null means it rejects the request.
+  const received = (url: string) =>
+    parseSymbols(new URL(url, "http://localhost").searchParams.get("symbols") ?? "");
+
+  test("splits quotes into requests the API accepts, losing none", () => {
+    expect(quoteUrls([])).toEqual([]);
+    expect(quoteUrls(many(MAX_SYMBOLS))).toHaveLength(1);
+    const urls = quoteUrls(many(2 * MAX_SYMBOLS + 1));
+    expect(urls).toHaveLength(3);
+    expect(urls.flatMap((url) => received(url) ?? [])).toEqual(many(2 * MAX_SYMBOLS + 1));
+  });
+  test("leaves out malformed tickers instead of failing the rest", () => {
+    const symbols = ["AAPL", "APPLE INC", "A,B", "", "M&M.NS", "^GSPC", "GC=F"];
+    expect(quoteUrls(symbols).map(received)).toEqual([["AAPL", "M&M.NS", "^GSPC", "GC=F"]]);
+    expect(quoteUrls(["APPLE INC"])).toEqual([]);
+  });
+  test("keeps news within its limit", () => {
+    expect(received(newsUrl(["APPLE INC", ...many(300)]))).toEqual(many(MAX_NEWS_SYMBOLS));
+    expect(newsUrl(["APPLE INC"])).toBe("/api/news");
   });
 });
 

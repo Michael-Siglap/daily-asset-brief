@@ -1,10 +1,9 @@
+import { MAX_NEWS_SYMBOLS, parseSymbols } from "@/lib/symbols";
 import type { NewsItem } from "@/lib/types";
-import { parseSymbols, yf } from "@/lib/yahoo";
+import { yf } from "@/lib/yahoo";
 import { NextRequest, NextResponse } from "next/server";
 
 const MARKET_SYMBOLS = ["SPY", "QQQ", "^GSPC", "BTC-USD", "GC=F", "CL=F"];
-// Each symbol costs one Yahoo request.
-const MAX_NEWS_SYMBOLS = 20;
 
 export async function GET(req: NextRequest) {
   const requested = parseSymbols(req.nextUrl.searchParams.get("symbols") ?? "");

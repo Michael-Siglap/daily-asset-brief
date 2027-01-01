@@ -1,5 +1,6 @@
 "use client";
 import type { Rates } from "@/lib/currency";
+import { newsUrl, quoteUrls } from "@/lib/symbols";
 import type {
   FundamentalsData,
   Mover,
@@ -8,26 +9,25 @@ import type {
   QuoteData,
   SearchResult,
 } from "@/lib/types";
-import useSWR, { type SWRConfiguration } from "swr";
+import useSWR, { type SWRConfiguration, type SWRResponse } from "swr";
 
-async function fetchJson<T>(url: string): Promise<{ data: T; fetchedAt: number }> {
+interface Loaded<T> {
+  data: T;
+  fetchedAt: number;
+}
+
+async function fetchJson<T>(url: string): Promise<Loaded<T>> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Request failed (${res.status})`);
   return { data: await res.json(), fetchedAt: Date.now() };
 }
 
-/** Pass null to skip the request. */
-function useApi<T>(
-  path: string | null,
-  params: Record<string, string> = {},
-  config: SWRConfiguration = {},
-) {
-  const query = new URLSearchParams(params).toString();
-  const url = path && (query ? `${path}?${query}` : path);
-  const { data, error, isLoading, isValidating, mutate } = useSWR(url, fetchJson<T>, {
-    revalidateOnFocus: false,
-    ...config,
-  });
+async function fetchQuotes(urls: string[]): Promise<Loaded<QuoteData[]>> {
+  const parts = await Promise.all(urls.map((url) => fetchJson<QuoteData[]>(url)));
+  return { data: parts.flatMap((part) => part.data), fetchedAt: Date.now() };
+}
+
+function toResult<T>({ data, error, isLoading, isValidating, mutate }: SWRResponse<Loaded<T>>) {
   return {
     data: data?.data,
     fetchedAt: data?.fetchedAt ?? null,
@@ -38,18 +38,28 @@ function useApi<T>(
   };
 }
 
+/** Pass null to skip the request. */
+function useApi<T>(
+  path: string | null,
+  params: Record<string, string> = {},
+  config: SWRConfiguration = {},
+) {
+  const query = new URLSearchParams(params).toString();
+  const url = path && (query ? `${path}?${query}` : path);
+  return toResult(useSWR(url, fetchJson<T>, { revalidateOnFocus: false, ...config }));
+}
+
 const NO_QUOTES: QuoteData[] = [];
 
 export function useQuotes(symbols: string[], refreshInterval = 0) {
-  const result = useApi<QuoteData[]>(
-    symbols.length > 0 ? "/api/quotes" : null,
-    { symbols: symbols.join(",") },
-    {
+  const urls = quoteUrls(symbols);
+  const result = toResult(
+    useSWR(urls.length > 0 ? urls : null, fetchQuotes, {
       refreshInterval,
       revalidateOnFocus: refreshInterval > 0,
       // Keep prices on screen while a changed symbol list loads.
       keepPreviousData: true,
-    },
+    }),
   );
   return { ...result, data: result.data ?? NO_QUOTES };
 }
@@ -64,7 +74,7 @@ export function useHistory(symbol: string, range: string) {
 
 /** News for the given symbols, or broad market news when the list is empty. */
 export function useNews(symbols: string[]) {
-  return useApi<NewsItem[]>("/api/news", symbols.length > 0 ? { symbols: symbols.join(",") } : {});
+  return useApi<NewsItem[]>(newsUrl(symbols));
 }
 
 export function useMovers() {
